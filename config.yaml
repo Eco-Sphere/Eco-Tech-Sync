@@ -1,45 +1,65 @@
-# global config
+# 同步器 v2 配置文件(多组织) — 格式详见 V2-IMPLEMENTATION-GUIDE.md §3 / V2-DESIGN.md §12.1
+# 密钥经 .env 注入(${VAR}), token 永不进 DB
+
 global:
-  weights_path: ${WEIGHTS_PATH}
-  logger_name: "applog"
+  weights_path: ${WEIGHTS_PATH}    # 可选: 未设/省略 → 默认 <项目根>/weights(可移植, 见 config.py)
 
-constant:
-  MODELERS_NAME: "modelers"
-  MODELSCOPE_NAME: "scope"
-  GITCODE_NAME: "gitcode"
-  FILE_OPTION_UPDATE: "update"
-  FILE_OPTION_DELETE: "delete"  
+orgs:
+  - id: Eco-Tech
+    weights_subdir: Eco-Tech            # 默认 = id; 本地暂存 weights_path/<subdir>/{compare,updown}_weights
+    scope:                              # ≈ v1 modelscope_cfg
+      repo_name: ${SCOPE_REPO_NAME}
+      token: ${SCOPE_TOKEN}
+      license_name: "license"
+      license: ["Apache License 2.0", "MIT License", "GPL-2.0", "GPL-3.0", "LGPL-3.0", "other"]
+    modelers:                           # ≈ v1 modelers_cfg
+      repo_name: ${MODELERS_REPO_NAME}
+      token: ${MODELERS_TOKEN}
+      license_name: "license"
+      license: ["apache-2.0", "mit", "gpl-2.0", "gpl-3.0", "lgpl-3.0", "other"]
+    gitcode:                            # 可选, 不配则跳过镜像
+      token: ${GITCODE_TOKEN}
+      repo_name: ${GITCODE_REPO_NAME}
+      scope_base_url: "https://www.modelscope.cn/models/"
 
-# modelscope config
-modelscope_cfg:
-  repo_name: ${SCOPE_REPO_NAME}
-  token: ${SCOPE_TOKEN}
-  license_name: "license"
-  license:
-    - "Apache License 2.0"
-    - "MIT License"
-    - "GPL-2.0"
-    - "GPL-3.0" 
-    - "LGPL-3.0"
-    - "other"
+  - id: FlashGen
+    weights_subdir: FlashGen            # 默认 = id; 本地暂存 weights_path/<subdir>/{compare,updown}_weights
+    scope:                              # ≈ v1 modelscope_cfg
+      repo_name: ${FLASHGEN_SCOPE_REPO_NAME}      # 魔塔组织名(须与平台上的建组名完全一致)
+      token: ${FLASHGEN_SCOPE_TOKEN}
+      license_name: "license"
+      license: ["Apache License 2.0", "MIT License", "GPL-2.0", "GPL-3.0", "LGPL-3.0", "other"]
+    modelers:                           # ≈ v1 modelers_cfg
+      repo_name: ${FLASHGEN_MODELERS_REPO_NAME}   # 魔乐组织名
+      token: ${FLASHGEN_MODELERS_TOKEN}
+      license_name: "license"
+      license: ["apache-2.0", "mit", "gpl-2.0", "gpl-3.0", "lgpl-3.0", "other"]
+    # 无 gitcode 块 → 该组织不做 GitCode 镜像(org.has_gitcode=False, 相关代码均已判空)
 
+  # 新增组织示例: 每组织一套 .env 变量(<ORG_ID大写/连字符转下划线>_SCOPE_TOKEN 等)
+  # - id: Gen_Line
+  #   weights_subdir: Gen_Line
+  #   scope: { repo_name: ${GEN_LINE_SCOPE_REPO_NAME}, token: ${GEN_LINE_SCOPE_TOKEN} }
+  #   modelers: { repo_name: ${GEN_LINE_MODELERS_REPO_NAME}, token: ${GEN_LINE_MODELERS_TOKEN} }
+  #   # 无 gitcode 块 → 该组织不做 GitCode 镜像
 
-# modelers config
-modelers_cfg:
-  repo_name: ${MODELERS_REPO_NAME}
-  token: ${MODELERS_TOKEN}
-  license_name: "license"
-  license:
-    - "apache-2.0"
-    - "mit"
-    - "gpl-2.0"
-    - "gpl-3.0" 
-    - "lgpl-3.0"
-    - "other"
+sync:
+  model_interval_min: 15
+  auto_delete_extra: true     # 严格镜像(2026-09 用户定稿): true = 魔乐独有文件一律自动删
+                              # (含 .safetensors/>50MB, 保证与魔塔文件集严格一致, 避免新旧共存窗口);
+                              # false = 只告警 delete_manual 人工确认(可用 server-work.py clean 执行)
+  forced_rehash_interval_d: 30     # 强哈希复核周期(天); 首次部署全量核验不受此限(见下)
+  forced_rehash_batch: 800           # 强哈希每轮处理上限(首次全量分多轮跑, 避免阻塞对账)
+  download_workers: 5               # 【任务内并发】下载并发度: 传给平台 SDK 并发池
+                                    # (魔塔 download_repo / 魔乐 snapshot_download 的 max_workers,
+                                    #  对齐 v1 的 5; 任务与任务之间仍严格串行, 只并发任务内部)
+  delete_grace_cycles: 3            # 【仅模型级】魔塔 repo 删除传播宽限轮数(文件级删除 2026-09 起无宽限, 对齐 v1)
+  stage_stale_days: 7               # 暂存目录(updown_weights/compare_weights)超过 N 天未改动 → 清
+  cache_stale_days: 30              # SDK 缓存(<weights>/.cache) 超过 N 天未改动 → 清(复用基础, 阈值放宽)
+  file_retry_backoff_min: 30        # 【2026-10-08】文件级/模型级同步"终态失败"后指数退避起点(分钟)
+  file_retry_backoff_cap_h: 24      # 退避上限(小时); 退避期内不再重建任务(避免无限重试烧带宽)
 
-
-# gitcode config
-gitcode_cfg:
-  token: ${GITCODE_TOKEN}
-  repo_name: ${GITCODE_REPO_NAME}
-  scope_base_url: "https://www.modelscope.cn/models/"
+alert:
+  webhook_url: ${ALERT_WEBHOOK_URL}
+  dedup_window_d: 7                 # 告警去重窗口(天): 窗口内同类同模型只告警一次;
+                                    # 可用 `alerts --resolve` 提前复位, 复位后同类可再次告警
